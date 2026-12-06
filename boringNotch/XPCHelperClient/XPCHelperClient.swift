@@ -180,6 +180,10 @@ extension XPCHelperClient {
         await ask { $0.startNotificationWatching(with: $1) } ?? false
     }
     
+    nonisolated func quitOtherCopy(_ processIdentifier: pid_t) {
+        send { $0.quitOtherCopy(processIdentifier) }
+    }
+
     nonisolated func stopNotificationWatching() {
         send { $0.stopNotificationWatching() }
     }
