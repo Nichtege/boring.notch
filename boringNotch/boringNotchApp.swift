@@ -649,24 +649,25 @@ enum SingleInstance {
         return stays
     }
 
-    /// An older build doesn't check for this one, so a copy started later is dealt with here too.
+    /// An older build doesn't check for this one, so a copy started later is dealt with here too. Watched
+    /// through the list of running apps: the launch notification leaves out apps without a Dock icon.
+    private static var launchObservation: NSKeyValueObservation?
+
     @MainActor
     private static func watchForLaterCopies() {
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
-        ) { notification in
-            guard let other = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  other.bundleIdentifier == Bundle.main.bundleIdentifier,
-                  other.processIdentifier != NSRunningApplication.current.processIdentifier
-            else { return }
-            MainActor.assumeIsolated {
-                if wins(NSRunningApplication.current, over: other) {
-                    quit(other)
-                    if isInstalled(NSRunningApplication.current), SMAppService.mainApp.status == .enabled {
-                        registerLoginItem()
+        launchObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.new]) { _, change in
+            let launched = change.newValue ?? []
+            DispatchQueue.main.async {
+                for other in launched where other.bundleIdentifier == Bundle.main.bundleIdentifier
+                    && other.processIdentifier != NSRunningApplication.current.processIdentifier {
+                    // Otherwise the later copy is the one to stay, and it asks this one to quit
+                    if wins(NSRunningApplication.current, over: other) {
+                        quit(other)
+                        if isInstalled(NSRunningApplication.current), SMAppService.mainApp.status == .enabled {
+                            registerLoginItem()
+                        }
                     }
                 }
-                // Otherwise the later copy is the one to stay, and it asks this one to quit
             }
         }
     }
