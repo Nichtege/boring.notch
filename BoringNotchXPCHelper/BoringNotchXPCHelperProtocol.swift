@@ -36,6 +36,8 @@ import Foundation
     func keepMicOnMacBook()
     // Where the Mac's sound goes (set by the helper too)
     func setDefaultOutput(named name: String?)
+    // Another running copy of this app, which the sandboxed app may not quit itself
+    func quitOtherCopy(_ processIdentifier: Int32)
 }
 
 /// Calls from the helper back to the app.
