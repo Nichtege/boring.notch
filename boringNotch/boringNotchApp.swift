@@ -250,6 +250,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.alphaValue = 1
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before anything starts, so a second copy never gets as far as watching banners
+        if !SingleInstance.claim() {
+            exit(0)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = StarlaneManager.shared
         SystemNotificationManager.shared.start()
@@ -601,4 +608,58 @@ extension Notification.Name {
     static let showOnAllDisplaysChanged = Notification.Name("showOnAllDisplaysChanged")
     static let automaticallySwitchDisplayChanged = Notification.Name("automaticallySwitchDisplayChanged")
     static let expandedDragDetectionChanged = Notification.Name("expandedDragDetectionChanged")
+}
+
+/// Only one copy of the app may run. Two copies each have their own notification helper, and both move
+/// the same banners: one parks a banner, the other sees a window it didn't park and brings it back on
+/// screen. That happened on 2026-12-06 with a test copy started at login next to the installed one.
+///
+/// Which copy stays: a debug build from Xcode always takes over, since that's the one being tested.
+/// Otherwise the one in /Applications, and between equals the one that was there first.
+enum SingleInstance {
+    /// Returns false if this copy has to go. Copies that have to go are asked to quit.
+    @MainActor
+    static func claim() -> Bool {
+        let current = NSRunningApplication.current
+        guard let bundleID = Bundle.main.bundleIdentifier else { return true }
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != current.processIdentifier && !$0.isTerminated }
+        guard !others.isEmpty else { return true }
+
+        var stays = true
+        for other in others {
+            if wins(current, over: other) {
+                other.terminate()
+            } else {
+                stays = false
+            }
+        }
+        if stays && isInstalled(current) {
+            // The other copy was most likely started by a login item that points at it
+            if SMAppService.mainApp.status == .enabled {
+                registerLoginItem()
+            }
+        }
+        return stays
+    }
+
+    private static func isInstalled(_ app: NSRunningApplication) -> Bool {
+        app.bundleURL?.path.hasPrefix("/Applications/") == true
+    }
+
+    private static func wins(_ current: NSRunningApplication, over other: NSRunningApplication) -> Bool {
+        #if DEBUG
+        return true
+        #else
+        if isInstalled(current) != isInstalled(other) {
+            return isInstalled(current)
+        }
+        let mine = current.launchDate ?? .distantFuture
+        let theirs = other.launchDate ?? .distantFuture
+        if mine != theirs {
+            return mine < theirs
+        }
+        return current.processIdentifier < other.processIdentifier
+        #endif
+    }
 }
