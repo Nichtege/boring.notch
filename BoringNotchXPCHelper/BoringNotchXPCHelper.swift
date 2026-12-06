@@ -5,6 +5,7 @@
 //  Created by Alexander on 2025-11-16.
 //
 
+import AppKit
 import Foundation
 import ApplicationServices
 import IOKit
@@ -90,6 +91,24 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
 
     @objc func stopNotificationWatching() {
         DispatchQueue.main.async { Self.stopWatching() }
+    }
+
+    /// Only a process that is this same app, by bundle id and by being a Boring Notch.app, and never the
+    /// one this helper works for. SIGTERM first, so its own helper can put the banners back.
+    @objc func quitOtherCopy(_ processIdentifier: Int32) {
+        guard processIdentifier > 0, processIdentifier != NSXPCConnection.current()?.processIdentifier else { return }
+        guard let helperID = Bundle.main.bundleIdentifier,
+              helperID.hasSuffix(".BoringNotchXPCHelper"),
+              let other = NSRunningApplication(processIdentifier: processIdentifier),
+              other.bundleIdentifier == String(helperID.dropLast(".BoringNotchXPCHelper".count)),
+              other.executableURL?.path.hasSuffix("Boring Notch.app/Contents/MacOS/Boring Notch") == true
+        else { return }
+        kill(processIdentifier, SIGTERM)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            if !other.isTerminated, other.processIdentifier == processIdentifier {
+                kill(processIdentifier, SIGKILL)
+            }
+        }
     }
 
     @objc func parkNotification(_ token: String, with reply: @escaping (Bool) -> Void) {

@@ -670,14 +670,16 @@ enum SingleInstance {
         }
     }
 
-    /// A polite quit is an Apple event, which the sandbox may not let through, so it's forced if needed.
-    /// The banners a forced copy left out of sight are found by position and put back by this copy's helper.
+    /// The sandbox lets neither a quit request nor a signal through to another app, so the helper,
+    /// which isn't sandboxed, does it. The banners a quit copy left out of sight are put back by its
+    /// own helper or found by their position by this copy's.
     @MainActor
     private static func quit(_ other: NSRunningApplication) {
         other.terminate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        let processIdentifier = other.processIdentifier
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             if !other.isTerminated {
-                other.forceTerminate()
+                XPCHelperClient.shared.quitOtherCopy(processIdentifier)
             }
         }
     }
