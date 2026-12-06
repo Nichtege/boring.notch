@@ -642,7 +642,32 @@ enum SingleInstance {
                 registerLoginItem()
             }
         }
+        if stays {
+            watchForLaterCopies()
+        }
         return stays
+    }
+
+    /// An older build doesn't check for this one, so a copy started later is dealt with here too.
+    @MainActor
+    private static func watchForLaterCopies() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { notification in
+            guard let other = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  other.bundleIdentifier == Bundle.main.bundleIdentifier,
+                  other.processIdentifier != NSRunningApplication.current.processIdentifier
+            else { return }
+            MainActor.assumeIsolated {
+                if wins(NSRunningApplication.current, over: other) {
+                    other.terminate()
+                    if isInstalled(NSRunningApplication.current), SMAppService.mainApp.status == .enabled {
+                        registerLoginItem()
+                    }
+                }
+                // Otherwise the later copy is the one to stay, and it asks this one to quit
+            }
+        }
     }
 
     private static func isInstalled(_ app: NSRunningApplication) -> Bool {
