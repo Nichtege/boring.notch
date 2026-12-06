@@ -508,7 +508,7 @@ struct ContentView: View {
                     .matchedGeometryEffect(id: "spectrum", in: albumArtNamespace)
                     .mask {
                         AudioSpectrumView(isPlaying: $musicManager.isPlaying)
-                            .frame(width: 16, height: 12)
+                            .frame(width: AudioSpectrum.width, height: 12)
                     }
             }
             .frame(
