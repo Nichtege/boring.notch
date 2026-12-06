@@ -18,6 +18,22 @@ class AudioSpectrum: NSView {
     private var isLive = false
     private var wantsLive = false
     private let lowestLiveScale: CGFloat = 0.2
+    /// Six, as on the iPhone.
+    static let barCount = 6
+    static let barWidth: CGFloat = 2
+    static let spacing: CGFloat = 1.6
+    static let height: CGFloat = 14
+    static var width: CGFloat { CGFloat(barCount) * barWidth + CGFloat(barCount - 1) * spacing }
+
+    /// Without the song's own sound, as when it plays over AirPlay on a HomePod (Music then sends it
+    /// there itself and nothing on this Mac plays it), the bars move like a level meter: each one goes
+    /// up fast and down slowly towards a level of its own that changes every moment.
+    private let restingScale: CGFloat = 0.35
+    private let frameInterval: TimeInterval = 1.0 / 30
+    private var levels: [CGFloat] = []
+    private var targets: [CGFloat] = []
+    private var nextTargetAt: [TimeInterval] = []
+    private var clock: TimeInterval = 0
     
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -32,12 +48,11 @@ class AudioSpectrum: NSView {
     }
 
     private func setupBars() {
-        let barWidth: CGFloat = 2
-        let barCount = 4
-        let spacing: CGFloat = barWidth
-        let totalWidth = CGFloat(barCount) * (barWidth + spacing)
-        let totalHeight: CGFloat = 14
-        frame.size = CGSize(width: totalWidth, height: totalHeight)
+        let barWidth = Self.barWidth
+        let barCount = Self.barCount
+        let spacing = Self.spacing
+        let totalHeight = Self.height
+        frame.size = CGSize(width: Self.width, height: totalHeight)
 
         for i in 0 ..< barCount {
             let xPosition = CGFloat(i) * (barWidth + spacing)
@@ -54,16 +69,23 @@ class AudioSpectrum: NSView {
                                     yRadius: barWidth / 2)
             barLayer.path = path.cgPath
             barLayers.append(barLayer)
-            barScales.append(0.35)
+            barScales.append(restingScale)
+            levels.append(restingScale)
+            targets.append(restingScale)
+            nextTargetAt.append(0)
+            barLayer.transform = CATransform3DMakeScale(1, restingScale, 1)
             layer?.addSublayer(barLayer)
         }
     }
     
     private func startAnimating() {
         guard animationTimer == nil else { return }
-        animationTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: frameInterval, repeats: true) { [weak self] _ in
             self?.updateBars()
         }
+        timer.tolerance = frameInterval / 4
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
     }
     
     private func stopAnimating() {
@@ -73,27 +95,31 @@ class AudioSpectrum: NSView {
     }
     
     private func updateBars() {
+        clock += frameInterval
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         for (i, barLayer) in barLayers.enumerated() {
-            let currentScale = barScales[i]
-            let targetScale = CGFloat.random(in: 0.35 ... 1.0)
-            barScales[i] = targetScale
-            let animation = CABasicAnimation(keyPath: "transform.scale.y")
-            animation.fromValue = currentScale
-            animation.toValue = targetScale
-            animation.duration = 0.3
-            animation.autoreverses = true
-            animation.fillMode = .forwards
-            animation.isRemovedOnCompletion = false
-            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 24, preferred: 24)
-            barLayer.add(animation, forKey: "scaleY")
+            if clock >= nextTargetAt[i] {
+                // The middle bars reach a little higher, as voices and melody sit there
+                let middle = 1 - abs(CGFloat(i) - CGFloat(barLayers.count - 1) / 2) / CGFloat(barLayers.count)
+                targets[i] = CGFloat.random(in: restingScale ... (0.75 + 0.25 * middle))
+                nextTargetAt[i] = clock + TimeInterval.random(in: 0.12 ... 0.35)
+            }
+            let speed: CGFloat = targets[i] > levels[i] ? 0.45 : 0.12
+            levels[i] += (targets[i] - levels[i]) * speed
+            barScales[i] = levels[i]
+            barLayer.transform = CATransform3DMakeScale(1, levels[i], 1)
         }
+        CATransaction.commit()
     }
     
     private func resetBars() {
         for (i, barLayer) in barLayers.enumerated() {
             barLayer.removeAllAnimations()
-            barLayer.transform = CATransform3DMakeScale(1, 0.35, 1)
-            barScales[i] = 0.35
+            barLayer.transform = CATransform3DMakeScale(1, restingScale, 1)
+            barScales[i] = restingScale
+            levels[i] = restingScale
+            targets[i] = restingScale
         }
     }
     

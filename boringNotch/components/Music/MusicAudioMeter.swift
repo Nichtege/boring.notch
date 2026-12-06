@@ -202,8 +202,8 @@ private final class MusicAudioAnalyzer {
 
     private static let log2Size: vDSP_Length = 11
     private static let size = 1 << 11
-    // Where each bar starts and ends, in Hz: bass, low mids, mids, highs
-    private static let bandEdges: [Float] = [60, 250, 1000, 4000, 14000]
+    // Where each of the six bars starts and ends, in Hz: bass to highs
+    private static let bandEdges: [Float] = [60, 150, 400, 1000, 2500, 6000, 14000]
     private static let quietestPeak: Float = 0.0005
     private static let smallestRangeInDecibels: Float = 8
     private static let limitDriftPerUpdate: Float = 0.08
