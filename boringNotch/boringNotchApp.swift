@@ -629,7 +629,7 @@ enum SingleInstance {
         var stays = true
         for other in others {
             if wins(current, over: other) {
-                other.terminate()
+                quit(other)
             } else {
                 stays = false
             }
@@ -658,12 +658,24 @@ enum SingleInstance {
             else { return }
             MainActor.assumeIsolated {
                 if wins(NSRunningApplication.current, over: other) {
-                    other.terminate()
+                    quit(other)
                     if isInstalled(NSRunningApplication.current), SMAppService.mainApp.status == .enabled {
                         registerLoginItem()
                     }
                 }
                 // Otherwise the later copy is the one to stay, and it asks this one to quit
+            }
+        }
+    }
+
+    /// A polite quit is an Apple event, which the sandbox may not let through, so it's forced if needed.
+    /// The banners a forced copy left out of sight are found by position and put back by this copy's helper.
+    @MainActor
+    private static func quit(_ other: NSRunningApplication) {
+        other.terminate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if !other.isTerminated {
+                other.forceTerminate()
             }
         }
     }
