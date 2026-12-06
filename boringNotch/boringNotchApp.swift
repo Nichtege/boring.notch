@@ -626,7 +626,10 @@ enum SingleInstance {
         guard let bundleID = Bundle.main.bundleIdentifier else { return true }
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .filter { $0.processIdentifier != current.processIdentifier && !$0.isTerminated }
-        guard !others.isEmpty else { return true }
+        guard !others.isEmpty else {
+            watchForLaterCopies()
+            return true
+        }
 
         var stays = true
         for other in others {
