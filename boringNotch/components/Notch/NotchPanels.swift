@@ -65,7 +65,8 @@ final class NotchPanelLayout {
 
     /// Where the notch ends on this screen, open or closed.
     func notchBottom(on screen: NSScreen) -> CGFloat {
-        let closedHeight = max(screen.safeAreaInsets.top, screen.frame.maxY - screen.visibleFrame.maxY)
+        let closedHeight = max(screen.safeAreaInsets.top, screen.frame.maxY - screen.visibleFrame.maxY,
+                               getClosedNotchSize(screenUUID: screen.displayUUID).height)
         let uuid = screen.displayUUID
         let isOpen = uuid != nil && openNotches.contains { ($0.screenUUID ?? NSScreen.main?.displayUUID) == uuid }
         return screen.frame.maxY - (isOpen ? openNotchSize.height : closedHeight)

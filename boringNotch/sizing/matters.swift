@@ -51,7 +51,9 @@ enum MusicPlayerImageSizes {
             // This is a display WITHOUT a notch - use non-notch height settings
             notchHeight = Defaults[.nonNotchHeight]
             if Defaults[.nonNotchHeightMode] == .matchMenuBar {
-                notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
+                // A menu bar that hides itself takes no room, and the notch would vanish with it
+                let menuBarHeight = screen.frame.maxY - screen.visibleFrame.maxY
+                notchHeight = menuBarHeight > 0 ? menuBarHeight : NSStatusBar.system.thickness
             }
         }
     }
