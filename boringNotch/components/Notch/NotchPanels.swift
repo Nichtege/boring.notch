@@ -7,6 +7,7 @@
 
 import AppKit
 import SwiftUI
+import Defaults
 
 // MARK: - Placement
 @MainActor
@@ -30,6 +31,11 @@ final class NotchPanelLayout {
         movePanels()
     }
 
+    /// The notch went to another screen, for example when a monitor was plugged in.
+    func notchScreenChanged() {
+        movePanels()
+    }
+
     /// The notches went away with their windows, and none of them will report closing any more.
     func notchesRemoved() {
         openNotches.removeAll()
@@ -47,14 +53,14 @@ final class NotchPanelLayout {
         return panel.isVisible ? (panel.screen ?? NSScreen.main) : (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)
     }
 
-    /// The Mac's own screen, where the notch is, whichever screen the mouse is on. With the lid closed
-    /// it's the one with the menu bar.
+    /// The screen the notch is on, whichever screen the mouse is on: the one with the menu bar unless
+    /// a display was chosen in Settings. With the notch on all displays, the one with the menu bar.
     var mainScreen: NSScreen? {
-        NSScreen.screens.first { screen in
-            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-            else { return false }
-            return CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0
-        } ?? NSScreen.screens.first
+        if !Defaults[.showOnAllDisplays],
+           let screen = NSScreen.screen(withUUID: BoringViewCoordinator.shared.selectedScreenUUID) {
+            return screen
+        }
+        return NSScreen.screens.first
     }
 
     /// Where the notch ends on this screen, open or closed.

@@ -304,6 +304,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             guard let self = self, let window = self.window else { return }
             Task { @MainActor in
+                guard !Defaults[.followMenuBarDisplay] else { return }
                 window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
             }
         }
@@ -504,7 +505,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             let selectedScreen: NSScreen
 
-            if let preferredScreen = NSScreen.screen(withUUID: coordinator.preferredScreenUUID ?? "") {
+            if Defaults[.followMenuBarDisplay], let menuBarScreen = NSScreen.screens.first,
+               let menuBarUUID = menuBarScreen.displayUUID {
+                coordinator.selectedScreenUUID = menuBarUUID
+                selectedScreen = menuBarScreen
+            } else if let preferredScreen = NSScreen.screen(withUUID: coordinator.preferredScreenUUID ?? "") {
                 coordinator.selectedScreenUUID = coordinator.preferredScreenUUID ?? ""
                 selectedScreen = preferredScreen
             } else if Defaults[.automaticallySwitchDisplay], let mainScreen = NSScreen.main,
@@ -535,6 +540,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // Cards and the Atlas line follow the notch to its new screen
+        NotchPanelLayout.shared.notchScreenChanged()
     }
 
     private func showOnboardingWindow() {
