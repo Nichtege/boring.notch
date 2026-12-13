@@ -18,6 +18,18 @@ enum MusicPlayerImageSizes {
     static let cornerRadiusInset: (opened: CGFloat, closed: CGFloat) = (opened: 13.0, closed: 4.0)
 }
 
+/// The real notch of the Mac's own screen, if it has one and it's connected (lid open).
+@MainActor private func builtInNotchSize() -> CGSize? {
+    guard let screen = NSScreen.screens.first(where: { screen in
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        else { return false }
+        return CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0
+    }), screen.safeAreaInsets.top > 0,
+        let left = screen.auxiliaryTopLeftArea?.width, let right = screen.auxiliaryTopRightArea?.width
+    else { return nil }
+    return CGSize(width: screen.frame.width - left - right + 4, height: screen.safeAreaInsets.top)
+}
+
 @MainActor func getClosedNotchSize(screenUUID: String? = nil) -> CGSize {
     // Default notch size, to avoid using optionals
     var notchHeight: CGFloat = Defaults[.nonNotchHeight]
@@ -50,7 +62,11 @@ enum MusicPlayerImageSizes {
         } else {
             // This is a display WITHOUT a notch - use non-notch height settings
             notchHeight = Defaults[.nonNotchHeight]
-            if Defaults[.nonNotchHeightMode] == .matchMenuBar {
+            if Defaults[.nonNotchHeightMode] != .custom, let realNotch = builtInNotchSize() {
+                // An external monitor gets the MacBook's own notch, so it looks and holds the same there
+                notchWidth = realNotch.width
+                notchHeight = realNotch.height
+            } else if Defaults[.nonNotchHeightMode] == .matchMenuBar {
                 // A menu bar that hides itself takes no room, and the notch would vanish with it
                 let menuBarHeight = screen.frame.maxY - screen.visibleFrame.maxY
                 notchHeight = menuBarHeight > 0 ? menuBarHeight : NSStatusBar.system.thickness
