@@ -761,6 +761,16 @@
         }
       }
     },
+    "Use the display with the menu bar" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildschirm mit der Menüleiste verwenden"
+          }
+        }
+      }
+    },
     "Always use the MacBook's microphone" : {
       "localizations" : {
         "de" : {

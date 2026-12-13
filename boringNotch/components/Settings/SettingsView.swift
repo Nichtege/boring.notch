@@ -115,6 +115,7 @@ struct GeneralSettings: View {
     @Default(.notchHeightMode) var notchHeightMode
     @Default(.showOnAllDisplays) var showOnAllDisplays
     @Default(.automaticallySwitchDisplay) var automaticallySwitchDisplay
+    @Default(.followMenuBarDisplay) var followMenuBarDisplay
     @Default(.enableGestures) var enableGestures
     @Default(.openNotchOnHover) var openNotchOnHover
     @State private var accessibilityAuthorized = false
@@ -134,6 +135,14 @@ struct GeneralSettings: View {
                     NotificationCenter.default.post(
                         name: Notification.Name.showOnAllDisplaysChanged, object: nil)
                 }
+                Defaults.Toggle(key: .followMenuBarDisplay) {
+                    Text("Use the display with the menu bar")
+                }
+                .onChange(of: followMenuBarDisplay) {
+                    NotificationCenter.default.post(
+                        name: Notification.Name.selectedScreenChanged, object: nil)
+                }
+                .disabled(showOnAllDisplays)
                 Picker("Preferred display", selection: $coordinator.preferredScreenUUID) {
                     ForEach(screens, id: \.uuid) { screen in
                         Text(screen.name).tag(screen.uuid as String?)
@@ -145,7 +154,7 @@ struct GeneralSettings: View {
                         return (uuid, screen.localizedName)
                     }
                 }
-                .disabled(showOnAllDisplays)
+                .disabled(showOnAllDisplays || followMenuBarDisplay)
                 
                 Defaults.Toggle(key: .automaticallySwitchDisplay) {
                     Text("Automatically switch displays")
@@ -154,7 +163,7 @@ struct GeneralSettings: View {
                         NotificationCenter.default.post(
                             name: Notification.Name.automaticallySwitchDisplayChanged, object: nil)
                     }
-                    .disabled(showOnAllDisplays)
+                    .disabled(showOnAllDisplays || followMenuBarDisplay)
             } header: {
                 Text("System features")
             }
