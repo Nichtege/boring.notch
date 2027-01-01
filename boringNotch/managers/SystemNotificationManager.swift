@@ -240,8 +240,9 @@ final class SystemNotificationManager {
     }
 
     /// A card of our own, not backed by a banner: server alerts. Goes by itself like a banner's card.
-    func showLocalCard(title: String, warning: Bool) {
-        guard !FullscreenMediaDetector.shared.hidesClosedNotch, !isScreenLocked else { return }
+    @discardableResult
+    func showLocalCard(title: String, warning: Bool) -> Bool {
+        guard !FullscreenMediaDetector.shared.hidesClosedNotch, !isScreenLocked else { return false }
         let notification = SystemNotification(
             token: Self.localPrefix + UUID().uuidString,
             appName: warning ? "Starlane ⚠︎" : "Starlane",
@@ -254,9 +255,10 @@ final class SystemNotificationManager {
         }
         guard NotificationCardController.shared.show(notifications) else {
             dismissAll()
-            return
+            return false
         }
         scheduleDismiss()
+        return true
     }
 
     private static let localPrefix = "local:"

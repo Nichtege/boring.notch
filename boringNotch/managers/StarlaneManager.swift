@@ -150,10 +150,9 @@ final class StarlaneManager: NSObject, ObservableObject, URLSessionTaskDelegate 
     private var pollTask: Task<Void, Never>?
     private var enabledCancellable: AnyCancellable?
     private var knownNeeds: Set<String>?
-    private var shownAlertKeys = StarlaneAlertKeys.load()
+    private var shownAlertKeys = StarlaneAlertKeys.load()  // key -> last seen
     private var silence = ServerSilenceTracker()
     private var lastWake: Date?
-    private var wakeObserver: NSObjectProtocol?
 
     private lazy var session = makeSession(requestTimeout: 10, resourceTimeout: 15)
 
@@ -182,7 +181,8 @@ final class StarlaneManager: NSObject, ObservableObject, URLSessionTaskDelegate 
         enabledCancellable = Defaults.publisher(.starlaneEnabled, options: [])
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.restart() }
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        // The manager lives as long as the app, so this observer is never removed
+        NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.lastWake = Date() }
@@ -342,27 +342,28 @@ final class StarlaneManager: NSObject, ObservableObject, URLSessionTaskDelegate 
 
     /// Each new alert key gets one card. Only keys are remembered, never the text.
     private func showNewAlerts(_ alerts: [StarlaneAlert]) {
-        // A focus session holds the cards back, so they come with a later poll
-        let held = FocusTimer.shared.holdsBanners
-        let (fresh, remembered) = StarlaneAlertKeys.diff(current: alerts, shown: shownAlertKeys)
-        var shown = remembered
-        if !held {
-            for alert in fresh {
-                shown.insert(alert.key)
-                SystemNotificationManager.shared.showLocalCard(title: alert.text, warning: alert.isWarning)
+        let now = Date()
+        var seen = StarlaneAlertKeys.refresh(current: alerts, seen: shownAlertKeys, now: now)
+        // A focus session holds the cards back, and so does a locked screen: they come with a later poll
+        if !FocusTimer.shared.holdsBanners {
+            for alert in StarlaneAlertKeys.fresh(current: alerts, seen: shownAlertKeys)
+            where SystemNotificationManager.shared.showLocalCard(title: alert.text, warning: alert.isWarning) {
+                seen[alert.key] = now
             }
         }
-        if shown != shownAlertKeys {
-            shownAlertKeys = shown
-            StarlaneAlertKeys.save(shown)
+        if seen != shownAlertKeys {
+            shownAlertKeys = seen
+            StarlaneAlertKeys.save(seen)
         }
     }
 
     private func failed(_ outcome: ServerSilenceTracker.Outcome) {
-        if silence.record(outcome, now: Date(), lastWake: lastWake) {
-            SystemNotificationManager.shared.showLocalCard(
-                title: String(localized: "Starlane-Server antwortet seit 15 min nicht"), warning: true
-            )
+        let tailnet = ServerSilenceTracker.hasTailnetAddress()
+        if silence.record(tailnet ? outcome : .tailscaleOff, now: Date(), lastWake: lastWake),
+           !SystemNotificationManager.shared.showLocalCard(
+               title: String(localized: "Starlane-Server antwortet seit 15 min nicht"), warning: true
+           ) {
+            silence.cardWasNotShown()
         }
         failures += 1
         if status != .unreachable {
@@ -406,21 +407,37 @@ struct LossyAlert: Decodable {
 }
 
 enum StarlaneAlertKeys {
-    private static let defaultsKey = "starlaneShownAlertKeys"
+    private static let defaultsKey = "starlaneAlertLastSeen"
+    /// A key that was gone for less than this is the same alert flapping, not a new one.
+    static let forgetAfter: TimeInterval = 10 * 60
 
-    static func load() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: defaultsKey) ?? [])
+    /// Key -> when it was last in the server's list. Only keys, never text.
+    static func load() -> [String: Date] {
+        let raw = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Double] ?? [:]
+        return raw.mapValues { Date(timeIntervalSince1970: $0) }
     }
 
-    static func save(_ keys: Set<String>) {
-        UserDefaults.standard.set(Array(keys).sorted(), forKey: defaultsKey)
+    static func save(_ seen: [String: Date]) {
+        UserDefaults.standard.set(seen.mapValues(\.timeIntervalSince1970), forKey: defaultsKey)
     }
 
-    /// `fresh` are the alerts that haven't had their card yet; `stillShown` is what to remember.
-    /// A key that was gone from one poll is forgotten, so it gets a card again when it comes back.
-    static func diff(current: [StarlaneAlert], shown: Set<String>) -> (fresh: [StarlaneAlert], stillShown: Set<String>) {
+    /// Alerts that haven't had their card yet.
+    static func fresh(current: [StarlaneAlert], seen: [String: Date]) -> [StarlaneAlert] {
+        current.filter { seen[$0.key] == nil }
+    }
+
+    /// Shown keys that are still listed count as seen now; absent ones are forgotten after ten minutes.
+    static func refresh(current: [StarlaneAlert], seen: [String: Date], now: Date) -> [String: Date] {
         let currentKeys = Set(current.map(\.key))
-        return (current.filter { !shown.contains($0.key) }, shown.intersection(currentKeys))
+        var result: [String: Date] = [:]
+        for (key, last) in seen {
+            if currentKeys.contains(key) {
+                result[key] = now
+            } else if now.timeIntervalSince(last) < forgetAfter {
+                result[key] = last
+            }
+        }
+        return result
     }
 }
 
@@ -438,6 +455,11 @@ struct ServerSilenceTracker {
 
     private(set) var silentSince: Date?
     private(set) var hasWarned = false
+
+    /// The card couldn't be shown (locked screen, fullscreen): ask again with a later poll.
+    mutating func cardWasNotShown() {
+        hasWarned = false
+    }
 
     mutating func reset() {
         silentSince = nil
@@ -458,6 +480,20 @@ struct ServerSilenceTracker {
             hasWarned = true
             return true
         }
+    }
+
+    /// Tailscale is up when an interface has an IPv4 address in 100.64.0.0/10. Without one, nothing
+    /// can be said about the server, whatever the error.
+    static func hasTailnetAddress() -> Bool {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return false }
+        defer { freeifaddrs(list) }
+        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let addr = ptr.pointee.ifa_addr, addr.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            let ip = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+            if ip & 0xFFC0_0000 == 0x6440_0000 { return true }
+        }
+        return false
     }
 
     static func outcome(for error: Error) -> Outcome {
