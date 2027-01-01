@@ -239,12 +239,39 @@ final class SystemNotificationManager {
         }
     }
 
+    /// A card of our own, not backed by a banner: server alerts. Goes by itself like a banner's card.
+    @discardableResult
+    func showLocalCard(title: String, warning: Bool) -> Bool {
+        guard !FullscreenMediaDetector.shared.hidesClosedNotch, !isScreenLocked else { return false }
+        let notification = SystemNotification(
+            token: Self.localPrefix + UUID().uuidString,
+            appName: warning ? "Starlane ⚠︎" : "Starlane",
+            title: title
+        )
+        notifications.insert(notification, at: 0)
+        if notifications.count > stackLimit, let oldest = notifications.dropFirst().last {
+            remove { $0.id == oldest.id }
+            if !isLocal(oldest) { releaseBanner(of: oldest) }
+        }
+        guard NotificationCardController.shared.show(notifications) else {
+            dismissAll()
+            return false
+        }
+        scheduleDismiss()
+        return true
+    }
+
+    private static let localPrefix = "local:"
+    private func isLocal(_ notification: SystemNotification) -> Bool {
+        notification.token.hasPrefix(Self.localPrefix)
+    }
+
     /// The user dealt with this card. Its banner stays away until it's gone by itself: there's nothing
     /// left to tell, and it would only flash back for a moment. An alert isn't dealt with by that, and
     /// goes back to where it can be answered.
     func dismiss(_ notification: SystemNotification) {
         remove { $0.id == notification.id }
-        if notification.isAlert {
+        if notification.isAlert, !isLocal(notification) {
             releaseBanner(of: notification)
         }
     }
@@ -439,7 +466,7 @@ final class SystemNotificationManager {
         let typedJustNow = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < typingQuietTime
         let mayTakeKeyboard = !typedJustNow && replyingID == nil
         let tokens = isCardHovered
-            ? notifications.filter { !$0.isAlert && $0.id != replyingID && (mayTakeKeyboard || !$0.canReply) }.map(\.token)
+            ? notifications.filter { !$0.isAlert && !isLocal($0) && $0.id != replyingID && (mayTakeKeyboard || !$0.canReply) }.map(\.token)
             : []
         if isCardHovered, typedJustNow, notifications.contains(where: { $0.canReply && !$0.isAlert }) {
             heldRetry = Task { [weak self] in
@@ -463,6 +490,10 @@ final class SystemNotificationManager {
     /// is the whole conversation, so the sender's other banners are done as well. An alert is only done
     /// once it was pressed, and the helper brings it back if that didn't answer it.
     func open(_ notification: SystemNotification) {
+        if isLocal(notification) {
+            remove { $0.id == notification.id }
+            return
+        }
         Task {
             let pressed = await XPCHelperClient.shared.pressNotification(notification.token)
             let opened = if pressed { true } else { await activateApp(of: notification) }
@@ -514,6 +545,7 @@ final class SystemNotificationManager {
     }
 
     private func releaseBanner(of notification: SystemNotification) {
+        guard !isLocal(notification) else { return }
         XPCHelperClient.shared.restoreNotification(notification.token)
     }
 
