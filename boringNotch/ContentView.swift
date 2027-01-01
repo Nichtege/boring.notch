@@ -22,6 +22,8 @@ struct ContentView: View {
     @ObservedObject var focusTimer = FocusTimer.shared
     @State private var anyDropDebounceTask: Task<Void, Never>?
     @Default(.hideIdleNotchWithoutNotch) private var hideIdleNotchWithoutNotch
+    @State private var idlePointerMonitors: [Any] = []
+    @State private var pointerOverIdleNotch: Bool = false
 
     @State private var gestureProgress: CGFloat = .zero
 
@@ -84,13 +86,47 @@ struct ContentView: View {
     /// On a display without a real notch an empty black notch is only a spot in the way, so it fades out
     /// until music, a banner, a HUD, a drag or the pointer brings it back.
     private var hidesIdleNotch: Bool {
+        isIdleOnNotchlessScreen && !isHovering
+    }
+
+    /// Idle on a display without a notch, whether or not the pointer is over it
+    private var isIdleOnNotchlessScreen: Bool {
         guard hideIdleNotchWithoutNotch, vm.notchState == .closed else { return false }
         let screen = vm.screenUUID.flatMap { NSScreen.screen(withUUID: $0) }
         guard (screen?.safeAreaInsets.top ?? 0) <= 0 else { return false }
         return !coordinator.expandingView.show && !musicTakesNotch && !coordinator.sneakPeek.show
             && !coordinator.helloAnimationRunning && !focusTimer.isRunning
             && (starlane.summary?.needs ?? 0) == 0
-            && !isHovering && !vm.anyDropZoneTargeting
+            && !vm.anyDropZoneTargeting
+    }
+
+    /// A clear window lets the pointer through, so SwiftUI's hover never fires on the hidden notch.
+    /// While it is hidden, the pointer's position is watched instead and counts as hovering.
+    private func watchPointerOverIdleNotch(_ watch: Bool) {
+        idlePointerMonitors.forEach { NSEvent.removeMonitor($0) }
+        idlePointerMonitors = []
+        pointerOverIdleNotch = false
+        guard watch else { return }
+
+        let check: () -> Void = {
+            guard let screen = vm.screenUUID.flatMap({ NSScreen.screen(withUUID: $0) }) else { return }
+            let width = vm.closedNotchSize.width
+            let height = max(vm.closedNotchSize.height, 10)
+            let area = NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height,
+                              width: width, height: height)
+            let inside = area.contains(NSEvent.mouseLocation)
+            guard inside != pointerOverIdleNotch else { return }
+            pointerOverIdleNotch = inside
+            if inside != isHovering { handleHover(inside) }
+        }
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { _ in check() }) {
+            idlePointerMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { event in check(); return event }) {
+            idlePointerMonitors.append(local)
+        }
+        check()
     }
 
     private var sideBallDiameter: CGFloat {
@@ -247,9 +283,12 @@ struct ContentView: View {
         .padding(.bottom, 8)
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
         .compositingGroup()
-        // Not 0: a fully clear window lets the pointer through, and hovering should still bring it back
-        .opacity(hidesIdleNotch ? 0.01 : 1)
+        .opacity(hidesIdleNotch ? 0 : 1)
         .animation(.smooth(duration: 0.3), value: hidesIdleNotch)
+        .onChange(of: isIdleOnNotchlessScreen, initial: true) { _, idle in
+            watchPointerOverIdleNotch(idle)
+        }
+        .onDisappear { watchPointerOverIdleNotch(false) }
         .scaleEffect(
             x: gestureScale,
             y: gestureScale,
