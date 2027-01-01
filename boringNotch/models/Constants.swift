@@ -38,6 +38,8 @@ extension Defaults.Keys {
     static let automaticallySwitchDisplay = Key<Bool>("automaticallySwitchDisplay", default: true)
     /// The notch and its cards go to the display with the menu bar, so to an external monitor set as main
     static let followMenuBarDisplay = Key<Bool>("followMenuBarDisplay", default: true)
+    /// On a display without a real notch, such as an external monitor, the closed notch shows only while something happens
+    static let hideIdleNotchWithoutNotch = Key<Bool>("hideIdleNotchWithoutNotch", default: true)
     
     // MARK: Behavior
     static let minimumHoverDuration = Key<TimeInterval>("minimumHoverDuration", default: 0.3)
