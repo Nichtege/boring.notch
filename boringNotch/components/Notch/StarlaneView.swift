@@ -36,6 +36,10 @@ struct StarlaneView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
+                if !summary.alerts.isEmpty {
+                    alertList(summary.alerts)
+                }
+
                 HStack(spacing: 10) {
                     atlasBar
                     counts(summary)
@@ -47,6 +51,26 @@ struct StarlaneView: View {
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+
+    // MARK: - Alerts
+    /// Stays while the server has warnings.
+    private func alertList(_ alerts: [StarlaneAlert]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(alerts.prefix(3)) { alert in
+                HStack(spacing: 6) {
+                    Image(systemName: alert.isWarning ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                        .foregroundStyle(alert.isWarning ? NotchStyle.attention : .gray)
+                    Text(alert.text)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 6)
     }
 
     // MARK: - Terminals

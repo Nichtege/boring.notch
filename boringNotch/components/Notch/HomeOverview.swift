@@ -120,6 +120,17 @@ struct HomeOverview: View {
             }
         } label: {
             HomeTile(title: "Needs you", systemImage: "sparkles", count: waiting.count, isHighlighted: isHoveringStarlane) {
+                if let alert = summary.alerts.first {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(NotchStyle.attention)
+                        Text(alert.text)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .font(.caption)
+                }
                 if waiting.isEmpty {
                     Text("Nothing is waiting")
                         .font(.caption)
