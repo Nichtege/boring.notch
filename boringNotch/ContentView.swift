@@ -21,6 +21,7 @@ struct ContentView: View {
     @ObservedObject var starlane = StarlaneManager.shared
     @ObservedObject var focusTimer = FocusTimer.shared
     @State private var anyDropDebounceTask: Task<Void, Never>?
+    @Default(.hideIdleNotchWithoutNotch) private var hideIdleNotchWithoutNotch
 
     @State private var gestureProgress: CGFloat = .zero
 
@@ -78,6 +79,18 @@ struct ContentView: View {
             return focusTimer.isRunning ? .focus : hasWaitingTerminals ? .starlane : nil
         }
         return focusTimer.isRunning && hasWaitingTerminals ? .starlane : nil
+    }
+
+    /// On a display without a real notch an empty black notch is only a spot in the way, so it fades out
+    /// until music, a banner, a HUD, a drag or the pointer brings it back.
+    private var hidesIdleNotch: Bool {
+        guard hideIdleNotchWithoutNotch, vm.notchState == .closed else { return false }
+        let screen = vm.screenUUID.flatMap { NSScreen.screen(withUUID: $0) }
+        guard (screen?.safeAreaInsets.top ?? 0) <= 0 else { return false }
+        return !coordinator.expandingView.show && !musicTakesNotch && !coordinator.sneakPeek.show
+            && !coordinator.helloAnimationRunning && !focusTimer.isRunning
+            && (starlane.summary?.needs ?? 0) == 0
+            && !isHovering && !vm.anyDropZoneTargeting
     }
 
     private var sideBallDiameter: CGFloat {
@@ -235,6 +248,9 @@ struct ContentView: View {
         .padding(.bottom, 8)
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
         .compositingGroup()
+        // Not 0: a fully clear window lets the pointer through, and hovering should still bring it back
+        .opacity(hidesIdleNotch ? 0.01 : 1)
+        .animation(.smooth(duration: 0.3), value: hidesIdleNotch)
         .scaleEffect(
             x: gestureScale,
             y: gestureScale,

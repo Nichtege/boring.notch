@@ -148,6 +148,9 @@ struct GeneralSettings: View {
                         name: Notification.Name.selectedScreenChanged, object: nil)
                 }
                 .disabled(showOnAllDisplays)
+                Defaults.Toggle(key: .hideIdleNotchWithoutNotch) {
+                    Text("Hide the idle notch on displays without a notch")
+                }
                 Picker("Preferred display", selection: $coordinator.preferredScreenUUID) {
                     ForEach(screens, id: \.uuid) { screen in
                         Text(screen.name).tag(screen.uuid as String?)
